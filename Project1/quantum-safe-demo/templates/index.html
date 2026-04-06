@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Quantum-Safe Cryptography Demo</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="container">
+    <h1>Quantum-Safe Cryptography Demo</h1>
+    <p class="subtitle">Compare Kyber (post-quantum) vs RSA and ECDSA (classical)</p>
+
+    <div class="controls">
+      <button onclick="runAlgo('kyber')">Run Kyber-512</button>
+      <button onclick="runAlgo('rsa')">Run RSA-2048</button>
+      <button onclick="runAlgo('ecdsa')">Run ECDSA-P256</button>
+      <button class="run-all" onclick="runAll()">Run All & Compare</button>
+    </div>
+
+    <div id="results" class="results-grid"></div>
+
+    <div id="comparison" class="comparison-table" style="display:none;">
+      <h2>Comparison</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Metric</th>
+            <th>Kyber-512</th>
+            <th>RSA-2048</th>
+            <th>ECDSA-P256</th>
+          </tr>
+        </thead>
+        <tbody id="comparison-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    let allResults = {};
+
+    async function runAlgo(algo) {
+      showLoading(algo);
+      const res = await fetch(`/api/run/${algo}`);
+      const data = await res.json();
+      allResults[algo] = data;
+      renderCard(algo, data);
+    }
+
+    async function runAll() {
+      document.getElementById("results").innerHTML = "<p class='loading'>Running all algorithms...</p>";
+      const res = await fetch("/api/run/all");
+      const data = await res.json();
+      allResults = data;
+      document.getElementById("results").innerHTML = "";
+      for (const [algo, result] of Object.entries(data)) {
+        renderCard(algo, result);
+      }
+      renderComparison(data);
+    }
+
+    function showLoading(algo) {
+      let card = document.getElementById(`card-${algo}`);
+      if (!card) {
+        card = document.createElement("div");
+        card.className = "card";
+        card.id = `card-${algo}`;
+        document.getElementById("results").appendChild(card);
+      }
+      card.innerHTML = `<h3>${algo.toUpperCase()}</h3><p class="loading">Running...</p>`;
+    }
+
+    function renderCard(algo, data) {
+      let card = document.getElementById(`card-${algo}`);
+      if (!card) {
+        card = document.createElement("div");
+        card.className = "card";
+        card.id = `card-${algo}`;
+        document.getElementById("results").appendChild(card);
+      }
+
+      if (data.error) {
+        card.innerHTML = `<h3>${algo.toUpperCase()}</h3><p class="error">Error: ${data.error}</p>`;
+        return;
+      }
+
+      const isKem = data.shared_secret !== undefined;
+      const statusKey = isKem ? "secrets_match" : "signature_valid";
+      const statusVal = data[statusKey];
+      const statusLabel = isKem ? "Secrets Match" : "Signature Valid";
+
+      card.innerHTML = `
+        <h3>${data.algorithm}</h3>
+        <div class="badge ${statusVal ? 'success' : 'fail'}">${statusLabel}: ${statusVal ? "✅ Yes" : "❌ No"}</div>
+        <table class="info-table">
+          <tr><td>Public Key Size</td><td>${data.public_key_size} bytes</td></tr>
+          <tr><td>${isKem ? "Ciphertext Size" : "Signature Size"}</td><td>${isKem ? data.ciphertext_size : data.signature_size} bytes</td></tr>
+          ${isKem ? `<tr><td>Shared Secret</td><td class="mono">${data.shared_secret}</td></tr>` : `<tr><td>Message</td><td class="mono">${data.message}</td></tr>`}
+          <tr><td>Time</td><td>${data.time_ms} ms</td></tr>
+        </table>
+        ${data.note ? `<p class="note">${data.note}</p>` : ""}
+      `;
+    }
+
+    function renderComparison(data) {
+      const tbody = document.getElementById("comparison-body");
+      const k = data.kyber || {};
+      const r = data.rsa || {};
+      const e = data.ecdsa || {};
+
+      tbody.innerHTML = `
+        <tr><td>Public Key Size</td><td>${k.public_key_size ?? "-"} B</td><td>${r.public_key_size ?? "-"} B</td><td>${e.public_key_size ?? "-"} B</td></tr>
+        <tr><td>Ciphertext / Signature Size</td><td>${k.ciphertext_size ?? "-"} B</td><td>${r.ciphertext_size ?? "-"} B</td><td>${e.signature_size ?? "-"} B</td></tr>
+        <tr><td>Time (ms)</td><td>${k.time_ms ?? "-"}</td><td>${r.time_ms ?? "-"}</td><td>${e.time_ms ?? "-"}</td></tr>
+        <tr><td>Quantum Safe</td><td class="success">✅ Yes</td><td class="fail">❌ No</td><td class="fail">❌ No</td></tr>
+      `;
+      document.getElementById("comparison").style.display = "block";
+    }
+  </script>
+</body>
+</html>
